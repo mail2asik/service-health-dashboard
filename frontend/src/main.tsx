@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { getDashboard, getDateBounds, type DashboardData, type DateRange } from './dashboard';
+import { getDashboard, getDateBounds, isDashboardData, type DashboardData, type DateRange } from './dashboard';
 import './styles.css';
 
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -28,21 +28,38 @@ function changeStyle(value: number | null) {
 
 function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [service, setService] = useState('');
   const [selectedRange, setSelectedRange] = useState<DateRange>();
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/dashboard', { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error('Dashboard request failed');
-        return response.json();
-      })
-      .then(setData)
-      .catch(() => {
-        if (!controller.signal.aborted) setError(true);
-      });
+    async function loadDashboard() {
+      try {
+        const response = await fetch('/api/dashboard', {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          setError(`Dashboard API returned HTTP ${response.status}. Refresh to try again.`);
+          return;
+        }
+
+        const payload: unknown = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (!isDashboardData(payload)) {
+          setError('Unexpected response from /api/dashboard. Check that the route reaches the dashboard backend.');
+          return;
+        }
+
+        setData(payload);
+      } catch {
+        if (!controller.signal.aborted) setError('Couldn’t reach the dashboard API. Refresh to try again.');
+      }
+    }
+
+    void loadDashboard();
 
     return () => controller.abort();
   }, []);
@@ -86,7 +103,7 @@ function Dashboard() {
         </div>
       </header>
 
-      {error && <p role="alert" className="panel">Couldn’t load the dashboard. Refresh to try again.</p>}
+      {error && <p role="alert" className="panel">{error}</p>}
       {!error && !data && <p role="status" className="panel">Loading service health…</p>}
       {data && !bounds && <p className="panel">No service usage data is available.</p>}
       {bounds && !dashboard && <p role="status" className="panel">Choose valid From and To dates within the available data.</p>}

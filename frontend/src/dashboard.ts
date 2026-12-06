@@ -18,6 +18,43 @@ export type DashboardData = {
   }[];
 };
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isUsageRecord(value: unknown): value is UsageRecord {
+  return isObject(value)
+    && typeof value.date === 'string'
+    && /^\d{4}-\d{2}-\d{2}$/.test(value.date)
+    && Number.isFinite(Date.parse(value.date))
+    && typeof value.service === 'string'
+    && typeof value.region === 'string'
+    && isNumber(value.requests)
+    && isNumber(value.errors)
+    && (value.p95_ms === null || isNumber(value.p95_ms))
+    && isNumber(value.cost_usd);
+}
+
+function isIssue(value: unknown): value is DashboardData['issues'][number] {
+  return isObject(value)
+    && (value.action === 'fixed' || value.action === 'dropped' || value.action === 'flagged')
+    && typeof value.reason === 'string'
+    && 'original' in value
+    && (value.index === undefined || (typeof value.index === 'number' && Number.isSafeInteger(value.index) && value.index >= 0));
+}
+
+export function isDashboardData(value: unknown): value is DashboardData {
+  return isObject(value)
+    && Array.isArray(value.records)
+    && value.records.every(isUsageRecord)
+    && Array.isArray(value.issues)
+    && value.issues.every(isIssue);
+}
+
 function summarize(records: UsageRecord[]) {
   let requests = 0;
   let errors = 0;
