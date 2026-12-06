@@ -1,0 +1,28 @@
+name: ${PROD_PROJECT_NAME:-service-health-dashboard-prod}
+
+services:
+  frontend:
+    build: ./frontend
+    container_name: ${PROD_FRONTEND_CONTAINER_NAME:-service-health-dashboard}
+    ports:
+      - "${PROD_FRONTEND_BIND_ADDRESS:-127.0.0.1}:${PROD_FRONTEND_PORT:-8080}:8080"
+    networks:
+      - default
+      - shared-network
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+    volumes:
+      - "${SERVICE_USAGE_DATA_DIR:-./data}:/data:ro"
+    restart: unless-stopped
+
+networks:
+  shared-network:
+    external: true
+    name: ${PROD_SHARED_NETWORK:-shared-network}
