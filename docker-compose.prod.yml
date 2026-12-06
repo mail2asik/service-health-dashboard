@@ -18,8 +18,14 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      SERVICE_USAGE_PATH: /data/service-usage.json
     volumes:
-      - "${SERVICE_USAGE_DATA_DIR:-./data}:/data:ro"
+      - type: bind
+        source: ${SERVICE_USAGE_DATA_DIR:-./data}
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
     restart: unless-stopped
 
 networks:
