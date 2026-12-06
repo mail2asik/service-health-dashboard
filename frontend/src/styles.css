@@ -97,3 +97,21 @@ pre { overflow: auto; background: #f3f6f5; padding: 0.75rem; border-radius: 0.4r
 @media (max-width: 32rem) {
   .metrics { grid-template-columns: 1fr; }
 }
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.filters .filter { min-width: 0; flex: 1 1 auto; }
+
+input[type="date"] {
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.75rem;
+}

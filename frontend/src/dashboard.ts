@@ -49,15 +49,36 @@ function offsetDate(date: string, days: number) {
   return value.toISOString().slice(0, 10);
 }
 
-export function getDashboard(records: UsageRecord[], service: string | null) {
-  const latest = records.reduce((date, row) => row.date > date ? row.date : date, '');
-  if (!latest) return null;
+export type DateRange = { from: string; to: string };
 
-  const start = offsetDate(latest, -6);
-  const priorStart = offsetDate(latest, -13);
+export function getDateBounds(records: UsageRecord[]) {
+  if (!records.length) return null;
+  const dates = records.map(({ date }) => date).sort();
+  const earliest = dates[0];
+  const latest = dates[dates.length - 1];
+  const weekStart = offsetDate(latest, -6);
+
+  return { earliest, latest, defaultRange: { from: weekStart < earliest ? earliest : weekStart, to: latest } };
+}
+
+export function getDashboard(records: UsageRecord[], service: string | null, range?: DateRange) {
+  const bounds = getDateBounds(records);
+  if (!bounds) return null;
+
+  const { from: start, to: end } = range ?? bounds.defaultRange;
+  if (start < bounds.earliest || end > bounds.latest || start > end) return null;
+
+  const days = (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1;
+  if (!Number.isFinite(days)) return null;
+
+  const priorStart = offsetDate(start, -days);
+  const olderStart = offsetDate(priorStart, -days);
+  const canCompare = priorStart >= bounds.earliest;
+  const inRange = (row: UsageRecord) => row.date >= start && row.date <= end;
+  const inPriorRange = (row: UsageRecord) => canCompare && row.date >= priorStart && row.date < start;
   const scope = records.filter((row) => service === null || row.service === service);
-  const current = scope.filter((row) => row.date >= start);
-  const prior = scope.filter((row) => row.date >= priorStart && row.date < start);
+  const current = scope.filter(inRange);
+  const prior = scope.filter(inPriorRange);
   const groups = new Map<string, UsageRecord[]>();
   for (const row of scope) {
     const key = JSON.stringify([row.service, row.region]);
@@ -66,24 +87,26 @@ export function getDashboard(records: UsageRecord[], service: string | null) {
     groups.set(key, group);
   }
 
-  const olderStart = offsetDate(latest, -20);
   const priorAlerts = new Set<string>();
-  const rows = Array.from(groups.values()).map((group) => {
-    const recent = summarize(group.filter((row) => row.date >= start));
-    const previous = summarize(group.filter((row) => row.date >= priorStart && row.date < start));
+  const rows = Array.from(groups.values()).flatMap((group) => {
+    const recentRows = group.filter(inRange);
+    const recent = summarize(recentRows);
+    const previous = summarize(group.filter(inPriorRange));
     const change = difference(recent.rate, previous.rate);
     const older = summarize(group.filter((row) => row.date >= olderStart && row.date < priorStart));
     if (needsAttention(difference(previous.rate, older.rate), older.rate)) {
       priorAlerts.add(group[0].service);
     }
 
-    return {
+    if (!recentRows.length) return [];
+
+    return [{
       service: group[0].service,
       region: group[0].region,
       ...recent,
       change,
       needsAttention: needsAttention(change, previous.rate),
-    };
+    }];
   }).sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity) || a.service.localeCompare(b.service));
 
   const flagged = [...new Set(rows.filter((row) => row.needsAttention).map((row) => row.service))];
@@ -91,14 +114,15 @@ export function getDashboard(records: UsageRecord[], service: string | null) {
   const previous = summarize(prior);
 
   return {
-    latest,
+    end,
     start,
+    days,
     rows,
     flagged,
     overall,
     errorChange: difference(overall.rate, previous.rate),
     costChange: difference(current.length ? overall.cost : null, prior.length ? previous.cost : null),
-    attentionChange: scope.some((row) => row.date >= olderStart && row.date < priorStart) && prior.length
+    attentionChange: olderStart >= bounds.earliest && current.length > 0 && scope.some((row) => row.date >= olderStart && row.date < priorStart) && prior.length
       ? flagged.length - priorAlerts.size
       : null,
   };
